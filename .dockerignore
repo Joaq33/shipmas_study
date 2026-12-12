@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.git
+__pycache__
+*.pyc
+artifacts
+.pytest_cache

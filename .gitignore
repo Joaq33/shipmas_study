@@ -1,0 +1,12 @@
+# Secrets / local state
+.env
+*.key
+agent_keys/
+wake.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
