@@ -1,5 +1,9 @@
 # Secrets / local state
 .env
+secrets.env
+nebius.env
+config.env
+env.txt
 *.key
 agent_keys/
 wake.json

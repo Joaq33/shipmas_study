@@ -64,6 +64,13 @@ python3 vision_notes.py --serve --port 8080            # tiny web form for hosti
 curl -s localhost:8080/health                          # {"ready": false, ...} without a key
 ```
 
+**Managed runtimes (Shelled, Docker, PaaS) do not allow `export`.** Set the key
+in the project's **Environment / Secrets** panel if one exists. If the editor
+also refuses dotfiles, create a plain-named file instead — the app looks for, in
+order: `NEBIUS_API_KEY` env var → `NEBIUS_API_KEY_FILE` (mounted secret file) →
+`.env` → `secrets.env` → `nebius.env` → `config.env` → `env.txt` → `env`.
+Plain-named files never override the env var or `.env`.
+
 - **There is no $0 vision model on Token Factory.** Every active `image2text`
   model is paid; the free part is the ~$1 trial credit. Cheapest active vision
   model is `zai-org/GLM-5.3-Flash` ($0.15 / $0.50 per 1M tokens). Alternatives:
@@ -79,8 +86,12 @@ and needs a device-code login, so the final deploy click is yours. Fastest path:
 
 1. Push this repo to GitHub (or any Git URL Shelled's import accepts).
 2. In https://app.shelled.ai/cloud → **Import existing project** → pick this repo.
-3. Add a secret/env var `NEBIUS_API_KEY` (and, if you like,
-   `NEBIUS_VISION_MODEL=zai-org/GLM-5.3-Flash`).
+3. Open the project's **Environment / Secrets** settings and add `NEBIUS_API_KEY`
+   (and, if you like, `NEBIUS_VISION_MODEL=zai-org/GLM-5.3-Flash`). Do **not**
+   type `export ...` in the runtime terminal — it is a restricted command.
+   If the panel is unavailable, create `secrets.env` (plain name, no leading
+   dot) at the project root with `NEBIUS_API_KEY=...`; if the editor blocks
+   dotfiles this still works. Or set `NEBIUS_API_KEY_FILE` to a mounted secret.
 4. Start command: `python3 vision_notes.py --serve --port $PORT` — or `./start.sh`.
    The bundled `Dockerfile` also works if Shelled builds containers.
 5. Verify the live app: `curl https://<your-app>/health` → `"ready": true`, then

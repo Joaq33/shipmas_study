@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import urllib.error
 
 import vision_client
@@ -26,6 +27,7 @@ MODEL = "zai-org/GLM-5.3-Flash"
 def _clear_env(monkeypatch):
     for name in (
         "NEBIUS_API_KEY",
+        "NEBIUS_API_KEY_FILE",
         "NEBIUS_MODEL_ID",
         "NEBIUS_VISION_MODEL",
         "NEBIUS_BASE_URL",
@@ -145,3 +147,55 @@ def test_placeholder_key_is_ignored(monkeypatch):
     monkeypatch.setenv("NEBIUS_API_KEY", "your-nebius-api-key")
     assert vision_ready() is False
     assert vision_client.resolve_vision_config()["model_id"] == DEFAULT_VISION_MODEL
+
+
+def test_key_from_secret_file(monkeypatch, tmp_path):
+    _clear_env(monkeypatch)
+    key_file = tmp_path / "nebius.key"
+    key_file.write_text(SECRET + "\n")
+    monkeypatch.setenv("NEBIUS_API_KEY_FILE", str(key_file))
+
+    assert vision_ready() is True
+    assert vision_client.resolve_vision_config()["api_key"] == SECRET
+    assert SECRET not in describe_vision_config()
+
+
+def test_env_var_beats_secret_file(monkeypatch, tmp_path):
+    _clear_env(monkeypatch)
+    key_file = tmp_path / "nebius.key"
+    key_file.write_text("sk-from-file")
+    monkeypatch.setenv("NEBIUS_API_KEY_FILE", str(key_file))
+    monkeypatch.setenv("NEBIUS_API_KEY", SECRET)
+
+    assert vision_client.resolve_vision_config()["api_key"] == SECRET
+
+
+def test_load_env_file_does_not_override(monkeypatch, tmp_path):
+    _clear_env(monkeypatch)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\nexport NEBIUS_API_KEY=from-dotenv\nNEBIUS_VISION_MODEL='zai-org/GLM-5.3-Flash'\n"
+    )
+    monkeypatch.setenv("NEBIUS_VISION_MODEL", "keep-me")
+
+    added = vision_client.load_env_file(str(env_file))
+
+    assert added == 1
+    assert vision_client.resolve_vision_config()["api_key"] == "from-dotenv"
+    assert vision_client.resolve_vision_config()["model_id"] == "keep-me"
+
+
+def test_load_env_files_accepts_plain_named_secret(monkeypatch, tmp_path):
+    """Editors that reject dotfiles can still provide secrets.env."""
+    _clear_env(monkeypatch)
+    (tmp_path / "secrets.env").write_text("NEBIUS_API_KEY=from-secrets-env\n")
+    try:
+        loaded = vision_client.load_env_files([str(tmp_path)])
+        assert any(path.endswith("secrets.env") for path in loaded)
+        assert vision_client.resolve_vision_config()["api_key"] == "from-secrets-env"
+
+        plain = tmp_path / "secrets.env"
+        assert not vision_client.load_env_files([str(tmp_path)])  # already loaded
+        assert plain.is_file()
+    finally:
+        os.environ.pop("NEBIUS_API_KEY", None)

@@ -1,5 +1,9 @@
 .env
 .env.*
+secrets.env
+nebius.env
+config.env
+env.txt
 !.env.example
 .git
 __pycache__

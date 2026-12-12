@@ -22,9 +22,16 @@ import argparse
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Dict
 
-from vision_client import describe_vision_config, transcribe_note, vision_ready
+from vision_client import (
+    describe_vision_config,
+    load_env_file,
+    load_env_files,
+    transcribe_note,
+    vision_ready,
+)
 
 _MAX_BODY = 12 * 1024 * 1024
 _PAGE = """<!doctype html>
@@ -137,6 +144,10 @@ def _serve(port: int) -> None:
 
 
 def main() -> None:
+    explicit = os.getenv("ENV_FILE", "").strip()
+    if explicit:
+        load_env_file(explicit)
+    load_env_files([Path.cwd(), Path(__file__).resolve().parent])
     parser = argparse.ArgumentParser(description="Read handwritten notes with Nebius Token Factory vision.")
     parser.add_argument("--image", help="Image URL, file path, data URI, or base64 string.")
     parser.add_argument("--prompt", default="Transcribe this handwritten note and turn it into an action plan.")

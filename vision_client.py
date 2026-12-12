@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 DEFAULT_NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1"
 DEFAULT_VISION_MODEL = "zai-org/GLM-5.3-Flash"
@@ -57,11 +57,90 @@ def _float_env(name: str, default: float) -> float:
         return default
 
 
+def _secret_env(name: str) -> str:
+    """Read a secret from <NAME>, else from the file named by <NAME>_FILE.
+
+    The file form matches Docker secrets and managed runtimes that mount a
+    secret file instead of injecting an environment variable.
+    """
+    value = _clean_env(name)
+    if value:
+        return value
+    path = os.getenv(f"{name}_FILE", "").strip()
+    if path:
+        try:
+            file_value = Path(path).read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+        if file_value and file_value not in _PLACEHOLDERS:
+            return file_value
+    return ""
+
+
+def load_env_file(path: str = ".env") -> int:
+    """Load KEY=VALUE lines from a file into os.environ without overriding.
+
+    Stdlib only, so it works in a minimal container. Returns how many keys were
+    added. Missing file is a no-op.
+    """
+    env_path = Path(path)
+    if not env_path.is_file():
+        return 0
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return 0
+    added = 0
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+            added += 1
+    return added
+
+
+# Some managed editors refuse dotfiles, so accept plain-named secret files too.
+ENV_FILE_CANDIDATES = (
+    ".env",
+    "secrets.env",
+    "nebius.env",
+    "config.env",
+    "env.txt",
+    "env",
+)
+
+
+def load_env_files(directories) -> List[str]:
+    """Load each candidate file found in any directory, without overriding.
+
+    Returns the paths that added at least one key. Safe to call with
+    duplicates; the first file to define a key wins.
+    """
+    loaded = []
+    for directory in directories:
+        base = Path(directory)
+        for name in ENV_FILE_CANDIDATES:
+            path = base / name
+            if path.is_file() and load_env_file(str(path)) > 0:
+                loaded.append(str(path))
+    return loaded
+
+
 def resolve_vision_config() -> Dict[str, str]:
     """Resolve the Nebius vision endpoint. Missing key yields a local stub."""
+    api_key = _secret_env("NEBIUS_API_KEY")
     return {
-        "provider": "nebius-token-factory" if _clean_env("NEBIUS_API_KEY") else "local-stub",
-        "api_key": _clean_env("NEBIUS_API_KEY"),
+        "provider": "nebius-token-factory" if api_key else "local-stub",
+        "api_key": api_key,
         "base_url": _clean_env("NEBIUS_BASE_URL", DEFAULT_NEBIUS_BASE_URL).rstrip("/"),
         "model_id": (
             _clean_env("NEBIUS_VISION_MODEL")
@@ -80,8 +159,9 @@ def describe_vision_config() -> str:
     cfg = resolve_vision_config()
     if not cfg["api_key"]:
         return (
-            "not configured — set NEBIUS_API_KEY (and optionally NEBIUS_VISION_MODEL) "
-            f"to call {DEFAULT_VISION_MODEL}"
+            "not configured — add NEBIUS_API_KEY in your host's Environment/Secrets "
+            "settings (or a .env file, or NEBIUS_API_KEY_FILE) to call "
+            f"{DEFAULT_VISION_MODEL}"
         )
     return f"ready provider={cfg['provider']} model={cfg['model_id']} base={cfg['base_url']}"
 
